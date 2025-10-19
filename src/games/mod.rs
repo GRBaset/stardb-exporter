@@ -34,22 +34,7 @@ impl Game {
                 }
             };
 
-            let devices = match self.devices() {
-                Ok(devices) => devices,
-                Err(e) => {
-                    message_tx
-                        .send(Message::GoTo(State::Error(e.to_string())))
-                        .unwrap();
-                    return;
-                }
-            };
-
-            let (device_tx, device_rx) = mpsc::channel();
-            for (i, device) in devices.into_iter().enumerate() {
-                let device_tx = device_tx.clone();
-                let message_tx = message_tx.clone();
-                std::thread::spawn(move || self.capture_device(i, device, &device_tx, &message_tx));
-            }
+            let device_rx = self.capture_init(&message_tx).unwrap();
 
             let achievements = match self {
                 Game::Hsr => hsr::sniff(&achievement_ids, &device_rx),
@@ -147,22 +132,7 @@ impl Game {
                 }
             };
 
-            let devices = match self.devices() {
-                Ok(devices) => devices,
-                Err(e) => {
-                    message_tx
-                        .send(Message::GoTo(State::Error(e.to_string())))
-                        .unwrap();
-                    return;
-                }
-            };
-
-            let (device_tx, device_rx) = mpsc::channel();
-            for (i, device) in devices.into_iter().enumerate() {
-                let device_tx = device_tx.clone();
-                let message_tx = message_tx.clone();
-                std::thread::spawn(move || self.capture_device(i, device, &device_tx, &message_tx));
-            }
+            let device_rx = self.capture_init(&message_tx).unwrap();
 
             let inventory = match self {
                 Game::Gi => gi::sniff_inventory(
@@ -248,6 +218,32 @@ impl Game {
             .filter(|d| !d.addresses.is_empty())
             .filter(|d| !d.flags.is_loopback())
             .collect())
+    }
+
+    fn capture_init(
+        self,
+        message_tx: &mpsc::Sender<Message>,
+    ) -> anyhow::Result<mpsc::Receiver<Vec<u8>>> {
+        let devices = match self.devices() {
+            Ok(devices) => devices,
+            Err(e) => {
+                message_tx
+                    .send(Message::GoTo(State::Error(e.to_string())))
+                    .unwrap();
+                return Err(anyhow::anyhow!("{e}"));
+            }
+        };
+
+        let (device_tx, device_rx) = mpsc::channel();
+        for (i, device) in devices.into_iter().enumerate() {
+            let device_tx = device_tx.clone();
+            let message_tx = message_tx.clone();
+            std::thread::spawn(move || {
+                self.capture_device(i, device, &device_tx, &message_tx)
+            });
+        }
+
+        return Ok(device_rx);
     }
 
     fn capture_device(
