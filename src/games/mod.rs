@@ -20,7 +20,12 @@ pub enum Game {
 }
 
 impl Game {
-    pub fn achievements(self, message_tx: &mpsc::Sender<Message>) {
+    pub fn achievements(
+        self,
+        message_tx: &mpsc::Sender<Message>,
+        savefile_path: Option<PathBuf>,
+        from_file: bool,
+    ) {
         let message_tx = message_tx.clone();
 
         thread::spawn(move || {
@@ -34,7 +39,9 @@ impl Game {
                 }
             };
 
-            let device_rx = self.capture_init(&message_tx).unwrap();
+            let device_rx = self
+                .capture_init(&message_tx, savefile_path, from_file)
+                .unwrap();
 
             let achievements = match self {
                 Game::Hsr => hsr::sniff(&achievement_ids, &device_rx),
@@ -60,6 +67,8 @@ impl Game {
     pub fn inventory(
         self,
         message_tx: &mpsc::Sender<Message>,
+        savefile_path: Option<PathBuf>,
+        from_file: bool,
         no_artifact_filter: bool,
         without_character: bool,
     ) {
@@ -132,7 +141,9 @@ impl Game {
                 }
             };
 
-            let device_rx = self.capture_init(&message_tx).unwrap();
+            let device_rx = self
+                .capture_init(&message_tx, savefile_path, from_file)
+                .unwrap();
 
             let inventory = match self {
                 Game::Gi => gi::sniff_inventory(
@@ -223,24 +234,45 @@ impl Game {
     fn capture_init(
         self,
         message_tx: &mpsc::Sender<Message>,
+        savefile_path: Option<PathBuf>,
+        from_file: bool,
     ) -> anyhow::Result<mpsc::Receiver<Vec<u8>>> {
-        let devices = match self.devices() {
-            Ok(devices) => devices,
-            Err(e) => {
-                message_tx
-                    .send(Message::GoTo(State::Error(e.to_string())))
-                    .unwrap();
-                return Err(anyhow::anyhow!("{e}"));
-            }
-        };
-
         let (device_tx, device_rx) = mpsc::channel();
-        for (i, device) in devices.into_iter().enumerate() {
-            let device_tx = device_tx.clone();
-            let message_tx = message_tx.clone();
-            std::thread::spawn(move || {
-                self.capture_device(i, device, &device_tx, &message_tx)
-            });
+
+        if from_file {
+            if let Some(savefile_path) = savefile_path {
+                let device_tx = device_tx.clone();
+                let message_tx = message_tx.clone();
+                let savefile_path = savefile_path.clone();
+
+                std::thread::spawn(move || {
+                    self.capture_file(savefile_path, &device_tx, &message_tx)
+                });
+            } else {
+                return Err(anyhow::anyhow!(
+                    "Savefile path is mandatory to read from it!"
+                ));
+            }
+        } else {
+            let devices = match self.devices() {
+                Ok(devices) => devices,
+                Err(e) => {
+                    message_tx
+                        .send(Message::GoTo(State::Error(e.to_string())))
+                        .unwrap();
+                    return Err(anyhow::anyhow!("{e}"));
+                }
+            };
+
+            for (i, device) in devices.into_iter().enumerate() {
+                let device_tx = device_tx.clone();
+                let message_tx = message_tx.clone();
+                let savefile_path = savefile_path.clone();
+
+                std::thread::spawn(move || {
+                    self.capture_device(i, device, &device_tx, &message_tx, savefile_path)
+                });
+            }
         }
 
         return Ok(device_rx);
@@ -252,6 +284,7 @@ impl Game {
         device: pcap::Device,
         device_tx: &mpsc::Sender<Vec<u8>>,
         message_tx: &mpsc::Sender<Message>,
+        savefile_path: Option<PathBuf>,
     ) -> anyhow::Result<()> {
         let packet_filer = match self {
             Game::Hsr => "udp portrange 23301-23302",
@@ -267,6 +300,12 @@ impl Game {
                 .promisc(true)
                 .buffer_size(1024 * 1024 * 16) // 16MB
                 .open()?;
+
+            let mut savefile = if let Some(ref savefile_path) = savefile_path {
+                Some(capture.savefile(savefile_path)?)
+            } else {
+                None
+            };
 
             capture.filter(packet_filer, true)?;
 
@@ -288,6 +327,10 @@ impl Game {
             loop {
                 match capture.next_packet() {
                     Ok(packet) => {
+                        if let Some(ref mut savefile) = savefile {
+                            savefile.write(&packet);
+                        }
+
                         device_tx.send(packet.data.to_vec())?;
                         has_captured = true;
                     }
@@ -307,6 +350,38 @@ impl Game {
                 }))
                 .unwrap();
             tracing::info!("Device {i} Error. Starting up again...");
+        }
+    }
+
+    fn capture_file(
+        self,
+        savefile_path: PathBuf,
+        device_tx: &mpsc::Sender<Vec<u8>>,
+        message_tx: &mpsc::Sender<Message>,
+    ) -> anyhow::Result<()> {
+        let mut capture = pcap::Capture::from_file(savefile_path)?;
+
+        message_tx
+            .send(Message::Toast({
+                let mut toast = egui_notify::Toast::success(format!("File Loaded~!"));
+                toast.duration(None);
+                toast
+            }))
+            .unwrap();
+
+        message_tx
+            .send(Message::GoTo(State::Waiting("Running".to_string())))
+            .unwrap();
+        tracing::info!("File Loaded~!");
+
+        loop {
+            match capture.next_packet() {
+                Ok(packet) => {
+                    device_tx.send(packet.data.to_vec())?;
+                }
+                Err(pcap::Error::NoMorePackets) => return Ok(()),
+                Err(e) => return Err(anyhow::anyhow!("{e}")),
+            }
         }
     }
 }

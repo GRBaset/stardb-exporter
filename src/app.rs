@@ -9,7 +9,7 @@ use crate::{
 pub enum State {
     #[cfg(not(debug_assertions))]
     OutOfDate(self_update::Status),
-    Menu,
+    Menu(String),
     Login(String, String),
     Waiting(String),
     PullMenu,
@@ -22,12 +22,15 @@ pub enum State {
 
 pub enum Message {
     GoTo(State),
+    GoToMenu,
     Game(Game),
     Theme(Theme),
     #[cfg(not(debug_assertions))]
     Updated(Option<self_update::Status>),
     User(Option<User>),
     Path(PathBuf),
+    SavefilePath(Option<PathBuf>),
+    FromFile(bool),
     Logout,
     Toast(egui_notify::Toast),
 }
@@ -43,6 +46,8 @@ pub struct App {
     pub paths: Paths,
     pub account_popup_open: bool,
     pub theme_popup_open: bool,
+    pub savefile_path: Option<PathBuf>,
+    pub from_file: bool,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -153,6 +158,8 @@ impl App {
             paths,
             account_popup_open: false,
             theme_popup_open: false,
+            savefile_path: None,
+            from_file: false,
         }
     }
 
@@ -161,9 +168,25 @@ impl App {
             Message::GoTo(state) => {
                 self.state = state;
             }
+            Message::GoToMenu => {
+                let savefile_str = self
+                    .savefile_path
+                    .clone()
+                    .unwrap_or_default()
+                    .to_str()
+                    .unwrap_or_default()
+                    .to_owned();
+                self.state = State::Menu(savefile_str);
+            }
             Message::Game(game) => {
                 self.game = game;
                 self.state = State::Game;
+
+                if let Some(savefile_path) = &self.savefile_path {
+                    if !savefile_path.is_file() && self.from_file {
+                        self.state = State::Error("Savefile not found".to_owned());
+                    }
+                }
             }
             #[cfg(not(debug_assertions))]
             Message::Updated(status) => {
@@ -187,6 +210,8 @@ impl App {
                 games::Game::Gi => self.paths.gi = Some(path),
                 games::Game::Zzz => self.paths.zzz = Some(path),
             },
+            Message::SavefilePath(path) => self.savefile_path = path,
+            Message::FromFile(from_file) => self.from_file = from_file,
             Message::Logout => {
                 let Some(user) = &self.user else {
                     return;
@@ -239,7 +264,7 @@ impl eframe::App for App {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
                 State::Login(username, password) => ui::login::show(ui, username, password, self),
-                State::Menu => ui::menu::show(ui, self),
+                State::Menu(savefile_str) => ui::menu::show(ui, savefile_str, self),
                 State::Achievements(achievements) => ui::achievements::show(ui, achievements, self),
                 State::Inventory(inventory) => ui::inventory::show(ui, inventory, self),
                 State::Error(s) => ui::error::show(ui, s),
@@ -274,5 +299,7 @@ fn update(message_tx: &mpsc::Sender<Message>) {
 
 #[cfg(debug_assertions)]
 fn update(message_tx: &mpsc::Sender<Message>) {
-    message_tx.send(Message::GoTo(State::Menu)).unwrap();
+    message_tx
+        .send(Message::GoTo(State::Menu(String::from(""))))
+        .unwrap();
 }

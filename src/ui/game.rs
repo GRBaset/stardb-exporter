@@ -9,7 +9,8 @@ pub fn show(ui: &mut egui::Ui, app: &App) {
     match app.game {
         games::Game::Hsr => {
             if ui.button("Achievement Exporter").clicked() {
-                app.game.achievements(&app.message_tx);
+                app.game
+                    .achievements(&app.message_tx, app.savefile_path.clone(), app.from_file);
                 app.message_tx
                     .send(Message::GoTo(State::Waiting("Preparing".to_string())))
                     .unwrap();
@@ -23,7 +24,8 @@ pub fn show(ui: &mut egui::Ui, app: &App) {
             ui.colored_label(ui.visuals().hyperlink_color, format!("{} Make sure, that you fresh started the game before using the achievement or inventory exporter!!", icons::INFORMATION_LINE));
 
             if ui.button("Achievement Exporter").clicked() {
-                app.game.achievements(&app.message_tx);
+                app.game
+                    .achievements(&app.message_tx, app.savefile_path.clone(), app.from_file);
                 app.message_tx
                     .send(Message::GoTo(State::Waiting("Preparing".to_string())))
                     .unwrap();
@@ -33,7 +35,13 @@ pub fn show(ui: &mut egui::Ui, app: &App) {
                 .button("Inventory Exporter: filtered artifacts & all characters")
                 .clicked()
             {
-                app.game.inventory(&app.message_tx, false, false);
+                app.game.inventory(
+                    &app.message_tx,
+                    app.savefile_path.clone(),
+                    app.from_file,
+                    false,
+                    false,
+                );
                 app.message_tx
                     .send(Message::GoTo(State::Waiting("Preparing".to_string())))
                     .unwrap();
@@ -43,7 +51,13 @@ pub fn show(ui: &mut egui::Ui, app: &App) {
                 .button("Inventory Exporter: filtered artifacts & without characters")
                 .clicked()
             {
-                app.game.inventory(&app.message_tx, false, true);
+                app.game.inventory(
+                    &app.message_tx,
+                    app.savefile_path.clone(),
+                    app.from_file,
+                    false,
+                    true,
+                );
                 app.message_tx
                     .send(Message::GoTo(State::Waiting("Preparing".to_string())))
                     .unwrap();
@@ -53,7 +67,13 @@ pub fn show(ui: &mut egui::Ui, app: &App) {
                 .button("Inventory Exporter: all artifacts & all characters")
                 .clicked()
             {
-                app.game.inventory(&app.message_tx, true, false);
+                app.game.inventory(
+                    &app.message_tx,
+                    app.savefile_path.clone(),
+                    app.from_file,
+                    true,
+                    false,
+                );
                 app.message_tx
                     .send(Message::GoTo(State::Waiting("Preparing".to_string())))
                     .unwrap();

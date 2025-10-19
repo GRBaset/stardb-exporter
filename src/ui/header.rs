@@ -34,7 +34,7 @@ pub fn show(ctx: &egui::Context, ui: &mut egui::Ui, app: &mut App) {
             ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
         }
         if heading.clicked() {
-            app.message_tx.send(Message::GoTo(State::Menu)).unwrap();
+            app.message_tx.send(Message::GoToMenu).unwrap();
         }
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

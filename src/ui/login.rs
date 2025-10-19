@@ -53,7 +53,7 @@ fn login(username: &str, password: &str, message_tx: &mpsc::Sender<Message>) {
             let user = User { id, username };
 
             message_tx.send(Message::User(Some(user))).unwrap();
-            message_tx.send(Message::GoTo(State::Menu)).unwrap();
+            message_tx.send(Message::GoToMenu).unwrap();
         } else {
             message_tx
                 .send(Message::GoTo(State::Error(
