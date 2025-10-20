@@ -70,6 +70,8 @@ pub struct Artifact {
     location: String,
     lock: bool,
     substats: Vec<super::Substat>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unactivatedSubstats: Option<Vec<super::Substat>>,
 }
 
 #[derive(serde::Serialize)]
@@ -251,6 +253,24 @@ pub fn sniff_inventory(
                             }
                         }
 
+                        let mut unactivated_substats = Vec::<super::Substat>::new();
+                        for substat_id in &artifact.unactivated_append_prop_id_list {
+                            if let Some(current_substat) = affix_prop_map.get(&substat_id) {
+                                let mut found = false;
+                                for substat in substats.iter_mut() {
+                                    if substat.key == current_substat.key {
+                                        substat.value += current_substat.value;
+                                        found = true;
+                                        break;
+                                    }
+                                }
+
+                                if !found {
+                                    unactivated_substats.push(current_substat.clone());
+                                }
+                            }
+                        }
+
                         for substat in substats.iter_mut() {
                             if substat.key.ends_with("_") {
                                 substat.value =
@@ -272,6 +292,8 @@ pub fn sniff_inventory(
                             location: location,
                             lock: equip.is_locked,
                             substats: substats,
+                            unactivatedSubstats: (!unactivated_substats.is_empty())
+                                .then_some(unactivated_substats),
                         });
 
                         found = true;
