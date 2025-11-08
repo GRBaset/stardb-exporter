@@ -217,6 +217,11 @@ pub fn sniff_inventory(
             }
 
             for item in &items {
+                // tracing::info!(
+                //     "unknown_fields = {:x?}",
+                //     item.special_fields.unknown_fields()
+                // );
+
                 if item.has_equip() {
                     let equip = item.equip();
                     let location = item_guid_character_name_map
@@ -233,6 +238,13 @@ pub fn sniff_inventory(
                             && location.is_empty()
                         {
                             continue;
+                        }
+
+                        if artifact_type.rarity == 5 {
+                            tracing::info!(
+                                "unknown_fields = {:x?}",
+                                artifact.special_fields.unknown_fields()
+                            );
                         }
 
                         let mut substats = Vec::<super::Substat>::new();
@@ -254,7 +266,7 @@ pub fn sniff_inventory(
                         }
 
                         let mut unactivated_substats = Vec::<super::Substat>::new();
-                        for substat_id in &artifact.unactivated_append_prop_id_list {
+                        for substat_id in &artifact.unactivated_prop_id_list {
                             if let Some(current_substat) = affix_prop_map.get(&substat_id) {
                                 let mut found = false;
                                 for substat in substats.iter_mut() {
